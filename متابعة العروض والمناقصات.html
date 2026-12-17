@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>متابعة العروض والمناقصات</title>
+<meta name="claude:search" content="منصة لمتابعة العروض والمناقصات المفتوحة. المسؤولة تضيف المشاريع وتعيّن المهندس، وكل مهندس يفتح اسمه ويحدّث الحالة وآخر تحديث ونسبة احتمال الفوز. لوحة تتبع تشبه جدول متابعة المشاريع أو CRM مبسط.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1c2430;--mu:#6b7686;--bd:#e3e7ee;--ac:#0f766e;--ac2:#e6f4f2;--bad:#b42318;--bad2:#fdeceb;--ok:#067647;--ok2:#e7f6ee;--wn:#b54708;--wn2:#fff4e5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111418;--card:#1a1f26;--tx:#e8ecf2;--mu:#9aa5b5;--bd:#2c3440;--ac:#2dd4bf;--ac2:#12332f;--bad:#fda29b;--bad2:#3a1714;--ok:#6ce9a6;--ok2:#12301f;--wn:#fdb022;--wn2:#3a2a0b}}
+:root[data-theme="dark"]{--bg:#111418;--card:#1a1f26;--tx:#e8ecf2;--mu:#9aa5b5;--bd:#2c3440;--ac:#2dd4bf;--ac2:#12332f;--bad:#fda29b;--bad2:#3a1714;--ok:#6ce9a6;--ok2:#12301f;--wn:#fdb022;--wn2:#3a2a0b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Segoe UI",Tahoma,system-ui,sans-serif;font-size:15px;line-height:1.5}
+.w{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:20px 0 10px}
+.mu{color:var(--mu);font-size:13px}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:22px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px 16px;cursor:pointer;font:inherit;color:inherit;min-width:130px;text-align:start}
+.chip:hover{border-color:var(--ac)}
+.chip b{display:block;font-size:16px}
+.tag{display:inline-block;border-radius:99px;padding:1px 9px;font-size:12px;background:var(--ac2);color:var(--ac)}
+.tag.bad{background:var(--bad2);color:var(--bad)}.tag.ok{background:var(--ok2);color:var(--ok)}.tag.wn{background:var(--wn2);color:var(--wn)}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn{background:var(--ac);color:var(--bg);border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600}
+.btn.g{background:transparent;color:var(--ac);border:1px solid var(--bd)}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px;margin-top:3px}
+label{display:block;font-size:13px;color:var(--mu);margin-top:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.p{margin-bottom:10px}.p.st{border-inline-start:4px solid var(--bad)}
+.p .hd{display:flex;justify-content:space-between;gap:8px;cursor:pointer;flex-wrap:wrap}
+.hide{display:none}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{padding:8px;border-bottom:1px solid var(--bd);text-align:start;font-size:14px}th{color:var(--mu);font-weight:600}
+.tabs{display:flex;gap:6px;margin:12px 0}.tabs button{flex:1}
+a{color:var(--ac)}
+</style>
+</head>
+<body>
+<div class="w" id="app"><p class="mu">جاري التحميل…</p></div>
+<script>
+const STS=['Pending','Under Discussion','On Hold','Won','Lost','Cancelled'];
+const TYPES=['Offer','Tender','Replacement Offer','Donation','UPA Contract'];
+const S={p:[],names:[],me:null,view:'home',tab:'need',open:null,owner:false,db:null,got:false};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>new Date().toISOString().slice(0,10);
+const days=d=>d?Math.floor((Date.now()-new Date(d).getTime())/864e5):999;
+const money=n=>n?Number(n).toLocaleString('en-US'):'—';
+const isOpen=p=>!['Won','Lost','Cancelled'].includes(p.status);
+const stale=p=>isOpen(p)&&(!p.status||!p.lastUpdate||days(p.lastUpdateAt)>7);
+const live=p=>['Pending','Under Discussion'].includes(p.status);
+const names=()=>[...new Set([...S.names,...S.p.map(p=>p.engineer).filter(Boolean)])];
+const mine=n=>S.p.filter(p=>p.engineer===n);
+const stTag=s=>`<span class="tag ${s==='Won'?'ok':s==='Lost'||s==='Cancelled'?'bad':s==='On Hold'?'wn':''}">${esc(s||'بدون حالة')}</span>`;
+const ageTag=p=>{const d=days(p.lastUpdateAt);return p.lastUpdate&&d<999?`<span class="tag ${d>7?'bad':'ok'}">آخر تحديث قبل ${d} يوم</span>`:'<span class="tag bad">ما في تحديث</span>'};
+
+function stats(list){
+  const o=list.filter(isOpen),val=o.reduce((a,p)=>a+(+p.value||0),0);
+  const w=o.filter(live).reduce((a,p)=>a+(+p.value||0)*(+p.prob||0)/100,0);
+  return `<div class="grid"><div class="card stat"><span class="mu">مشاريع مفتوحة</span><b>${o.length}</b></div>
+  <div class="card stat"><span class="mu">محتاجة تحديث</span><b style="color:var(--bad)">${o.filter(stale).length}</b></div>
+  <div class="card stat"><span class="mu">قيمة المفتوح (USD)</span><b>${money(val)}</b></div>
+  <div class="card stat"><span class="mu">متوقع الفوز (USD)</span><b>${money(Math.round(w))}</b></div></div>`;
+}
+
+function home(){
+  const ns=names();
+  let h=`<h1>متابعة العروض والمناقصات</h1><p class="mu">اختاري اسمك عشان تشوفي مشاريعك وتحدّثيها.</p>`;
+  h+=stats(S.p);
+  h+=`<h2>المهندسين</h2><div class="chips">`+ns.map(n=>{const m=mine(n).filter(isOpen),s=m.filter(stale).length;
+    return `<button class="chip" data-a="pick" data-n="${esc(n)}"><b>${esc(n)}</b><span class="mu">${m.length} مفتوح</span> ${s?`<span class="tag bad">${s} ناقص</span>`:'<span class="tag ok">تمام</span>'}</button>`}).join('')||'<p class="mu">ما في مهندسين لسه.</p>'+`</div>`;
+  if(S.owner){
+    h+=`<div class="row" style="margin-top:12px"><input id="ne" placeholder="اسم مهندس جديد" style="max-width:220px"><button class="btn g" data-a="addeng">+ مهندس</button><button class="btn" data-a="add">+ مشروع جديد</button></div>`;
+    const o=S.p.filter(isOpen).sort((a,b)=>stale(b)-stale(a));
+    h+=`<h2>كل المشاريع المفتوحة</h2><div class="tw card"><table><tr><th>الجهة</th><th>المهندس</th><th>الحالة</th><th>احتمال الفوز</th><th>التحديث</th></tr>`+
+    o.map(p=>`<tr><td>${esc(p.hospital)}<div class="mu">${esc(p.type)} · ${esc(p.devices)}</div></td>
+    <td><select data-c="assign" data-id="${esc(p.id)}"><option value="">غير معيّن</option>${ns.map(n=>`<option ${n===p.engineer?'selected':''}>${esc(n)}</option>`).join('')}</select></td>
+    <td>${stTag(p.status)}</td><td>${live(p)?(p.prob!=null&&p.prob!==''?p.prob+'%':'<span class="tag wn">ناقص</span>'):'—'}</td><td>${ageTag(p)}</td></tr>`).join('')+`</table></div>`;
+    h+=`<h2>تذكير واتساب</h2><div class="chips">`+ns.map(n=>{const m=mine(n).filter(stale);if(!m.length)return'';
+      const t=`أهلاً ${n}، المشاريع دي محتاجة تحديث:\n`+m.map(p=>'- '+p.hospital).join('\n')+'\nمن فضلك حدّثها في المنصة.';
+      return `<a class="chip" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(t)}"><b>${esc(n)}</b><span class="mu">${m.length} مشروع ناقص</span></a>`}).join('')+`</div>`;
+  }
+  return h;
+}
+
+function eng(){
+  const n=S.me,all=mine(n),list=S.tab==='need'?all.filter(stale):all;
+  let h=`<button class="btn g" data-a="home">← رجوع</button><h1 style="margin-top:12px">مشاريع ${esc(n)}</h1>`+stats(all);
+  h+=`<div class="tabs"><button class="btn ${S.tab==='need'?'':'g'}" data-a="tab" data-t="need">محتاجة تحديث (${all.filter(stale).length})</button><button class="btn ${S.tab==='all'?'':'g'}" data-a="tab" data-t="all">الكل (${all.length})</button></div>`;
+  h+=list.map(card).join('')||'<p class="card mu">كل مشاريعك محدّثة 👌</p>';
+  return h;
+}
+
+function card(p){
+  const o=S.open===p.id,st=p.status||'Pending';
+  let h=`<div class="card p ${stale(p)?'st':''}"><div class="hd" data-a="toggle" data-id="${esc(p.id)}"><div><b>${esc(p.hospital)}</b><div class="mu">${esc(p.type)} · ${esc(p.devices)}${p.value?' · '+money(p.value)+' USD':''}</div></div><div>${stTag(p.status)} ${ageTag(p)}</div></div>`;
+  if(p.lastUpdate)h+=`<p class="mu" style="margin:8px 0 0">${esc(p.lastUpdate)}</p>`;
+  if(o){
+    h+=`<div data-f="${esc(p.id)}"><label>الحالة</label><select class="fs">${STS.map(s=>`<option ${s===st?'selected':''}>${s}</option>`).join('')}</select>
+    <div class="pw ${live({status:st})?'':'hide'}"><label>احتمال الفوز: <b class="pv">${p.prob??50}</b>%</label><input class="pr" type="range" min="0" max="100" step="5" value="${p.prob??50}"></div>
+    <div class="ww ${st==='Won'?'':'hide'}"><label>المبلغ المتفق عليه (USD)</label><input class="ag" type="number" value="${esc(p.agreed??'')}"></div>
+    <div class="lw ${st==='Lost'?'':'hide'}"><label>سبب الخسارة</label><input class="rs" value="${esc(p.reason??'')}"></div>
+    <label>آخر تحديث (مطلوب)</label><textarea class="up" rows="3" placeholder="آخر ما حصل مع العميل…"></textarea>
+    <p class="er tag bad hide"></p><div class="row" style="margin-top:10px"><button class="btn" data-a="save" data-id="${esc(p.id)}">حفظ التحديث</button></div>`;
+    if((p.history||[]).length)h+=`<h2>السجل</h2>`+[...p.history].reverse().map(x=>`<p class="mu" style="margin:4px 0">${esc(x.d)} · ${esc(x.s)}${x.pr!=null&&x.pr!==''?' ('+esc(x.pr)+'%)':''} — ${esc(x.t)}</p>`).join('');
+    h+=`</div>`;
+  }
+  return h+`</div>`;
+}
+
+function addForm(){
+  return `<button class="btn g" data-a="home">← رجوع</button><h1 style="margin-top:12px">مشروع جديد</h1><div class="card" data-f="new">
+  <label>الجهة / المستشفى</label><input class="n-h"><label>النوع</label><select class="n-t">${TYPES.map(t=>`<option>${t}</option>`).join('')}</select>
+  <label>المهندس المسؤول</label><select class="n-e"><option value="">غير معيّن</option>${names().map(n=>`<option>${esc(n)}</option>`).join('')}</select>
+  <label>الأجهزة</label><input class="n-d"><label>القيمة (USD)</label><input class="n-v" type="number"><label>جهة الاتصال / رقم</label><input class="n-c">
+  <p class="er tag bad hide"></p><div class="row" style="margin-top:12px"><button class="btn" data-a="savenew">إضافة</button></div></div>`;
+}
+
+function render(){
+  const a=document.activeElement;if(a&&a.closest&&a.closest('#app')&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
+  $app.innerHTML=!S.db?'<p class="card mu">المنصة محتاجة تفتحيها من حساب Claude عشان تشتغل.</p>':S.view==='eng'?eng():S.view==='add'?addForm():home();
+}
+const $app=document.getElementById('app');
+const q=(r,s)=>r.querySelector(s);
+function err(r,m){const e=q(r,'.er');e.textContent=m;e.classList.remove('hide')}
+
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('[data-a]');if(!t||!S.db)return;const a=t.dataset.a,id=t.dataset.id;
+  if(a==='pick'){S.me=t.dataset.n;S.view='eng';S.open=null;S.tab='need'}
+  else if(a==='home'){S.view='home'}
+  else if(a==='add'){S.view='add'}
+  else if(a==='tab'){S.tab=t.dataset.t}
+  else if(a==='toggle'){S.open=S.open===id?null:id}
+  else if(a==='addeng'){const v=document.getElementById('ne').value.trim();if(!v)return;
+    await S.db.doc('config/engineers').set({names:[...new Set([...S.names,v])]})}
+  else if(a==='save'){const r=document.querySelector(`[data-f="${CSS.escape(id)}"]`),p=S.p.find(x=>x.id===id);
+    const s=q(r,'.fs').value,u=q(r,'.up').value.trim();if(!u)return err(r,'اكتبي آخر تحديث');
+    const pr=live({status:s})?+q(r,'.pr').value:null,d={status:s,prob:pr,lastUpdate:u,lastUpdateAt:today(),
+      agreed:s==='Won'?q(r,'.ag').value:(p.agreed??''),reason:s==='Lost'?q(r,'.rs').value:(p.reason??''),
+      history:[...(p.history||[]).slice(-9),{d:today(),s,pr,t:u}]};
+    await S.db.doc('projects/'+id).update(d);S.open=null}
+  else if(a==='savenew'){const r=document.querySelector('[data-f="new"]'),h=q(r,'.n-h').value.trim();if(!h)return err(r,'اكتبي اسم الجهة');
+    const id='p'+Date.now();await S.db.doc('projects/'+id).set({hospital:h,type:q(r,'.n-t').value,engineer:q(r,'.n-e').value,devices:q(r,'.n-d').value,
+      value:+q(r,'.n-v').value||0,contact:q(r,'.n-c').value,status:'Pending',prob:null,lastUpdate:'',lastUpdateAt:'',createdAt:today(),history:[]});S.view='home'}
+  render();
+});
+document.addEventListener('change',async e=>{
+  const t=e.target,r=t.closest('[data-f]');
+  if(t.dataset.c==='assign'&&S.db)return S.db.doc('projects/'+t.dataset.id).update({engineer:t.value});
+  if(r&&t.classList.contains('fs')){const s=t.value;q(r,'.pw').classList.toggle('hide',!live({status:s}));q(r,'.ww').classList.toggle('hide',s!=='Won');q(r,'.lw').classList.toggle('hide',s!=='Lost')}
+});
+document.addEventListener('input',e=>{if(e.target.classList.contains('pr'))q(e.target.closest('[data-f]'),'.pv').textContent=e.target.value});
+
+(async()=>{
+  let tm=setTimeout(()=>{if(!S.got)$app.innerHTML='<p class="card mu">لسه بحمّل… لو ما اتفتحت، اتأكدي إنك فاتحة اللينك من حساب Claude.</p>'},10000);
+  try{
+    const u=typeof claude!=='undefined'?await claude.use('user'):null;S.owner=u?((await u.isOwner())??false):false;
+    S.db=typeof claude!=='undefined'?await claude.use('db'):null;
+  }catch(x){}
+  if(!S.db){clearTimeout(tm);return render()}
+  S.db.collection('projects').onSnapshot(s=>{S.got=true;clearTimeout(tm);S.p=s.docs.map(d=>({...d.data(),id:d.id}));render()},()=>render());
+  S.db.doc('config/engineers').onSnapshot(s=>{S.names=s.exists?(s.data().names||[]):[];render()},()=>{});
+})();
+</script>
+</body>
+</html>
